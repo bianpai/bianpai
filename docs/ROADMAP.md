@@ -13,7 +13,9 @@ backend selection, no changes to the compose layer.
 - Compose discovery + partial loader (services, networks, volumes, common service keys).
 - Project/container/network/volume naming and label-based grouping
   (`com.bianpai.project`, `com.bianpai.service`).
-- WSLC backend (shells out to `wslc`).
+- WSLC backend (shells out to `wslc`), verified end-to-end on Windows against
+  wslc 2.9.x: Compose service DNS, network aliases, Windows-path bind mounts,
+  and named volumes all work; `make smoke-wslc` is the real-mode gate.
 - **Apple `container` backend** (`--backend container`) — Stage 1, see below.
 - Capability warnings for keys a backend can't honor (restart, privileged,
   `network_mode`, `extra_hosts`, healthcheck, deploy, profiles) plus a macOS-26

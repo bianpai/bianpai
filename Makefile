@@ -1,4 +1,4 @@
-.PHONY: build test test-loop smoke smoke-real vet fmt race coverage shellcheck lint-go quality check validate bizflow
+.PHONY: build test test-loop smoke smoke-real smoke-wslc vet fmt race coverage shellcheck lint-go quality check validate bizflow
 
 build:
 	go build ./...
@@ -19,6 +19,11 @@ smoke: build
 # the exposed application endpoints.
 smoke-real: build
 	SMOKE_MODE=real scripts/smoke.sh
+
+# smoke-wslc drives each usecase with the real wslc CLI on Windows, including
+# the DNS-dependent stacks the Apple backend rejects.
+smoke-wslc: build
+	SMOKE_MODE=real SMOKE_BACKEND=wslc scripts/smoke.sh
 
 vet:
 	go vet ./...

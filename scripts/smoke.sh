@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # End-to-end functionality check. By default this builds bianpai and drives all
 # user-facing subcommands against usecase stacks using a fake `container` CLI
-# that records argv. Set SMOKE_MODE=real to use the real Apple `container` CLI
-# and verify each stack's exposed application endpoint.
+# that records argv. Set SMOKE_MODE=real to use a real backend CLI and verify
+# each stack's exposed application endpoint. SMOKE_BACKEND picks the real
+# backend: `container` (Apple, default) or `wslc` (Windows). wslc supports
+# Compose service DNS, so its real mode runs the DNS-dependent stacks instead
+# of expecting them to be rejected.
 #
 # Usage: scripts/smoke.sh
 set -euo pipefail
@@ -15,17 +18,31 @@ bin="$tmp/bianpai"
 log="$tmp/argv.log"
 stubdir="$tmp/stub"
 mode="${SMOKE_MODE:-fake}"
+backend="${SMOKE_BACKEND:-container}"
 current_file=""
 cleanup() {
   if [ "$mode" = "real" ] && [ -n "$current_file" ] && [ -x "$bin" ]; then
-    "$bin" --backend container -f "$current_file" down >/dev/null 2>&1 || true
+    "$bin" --backend "$backend" -f "$current_file" down -v >/dev/null 2>&1 || true
   fi
   rm -rf "$tmp"
 }
 trap cleanup EXIT
 mkdir -p "$stubdir"
 
+if [ "$mode" = "fake" ] && [ "$backend" != "container" ]; then
+  # The fake CLI is a shell script; Go's exec cannot run one as a Windows
+  # binary, so the wslc backend is only exercised in real mode.
+  echo "SMOKE_BACKEND=$backend requires SMOKE_MODE=real" >&2
+  exit 1
+fi
+
 if [ "$mode" = "fake" ]; then
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+      echo "fake mode's shell-script stub cannot be exec'd by Go on Windows; run 'make smoke-wslc' instead" >&2
+      exit 1
+      ;;
+  esac
   # Fake `container` CLI: log every invocation, answer `list` with the string
   # status shape emitted by the real CLI, and succeed everywhere else.
   cat >"$stubdir/container" <<EOF
@@ -38,7 +55,7 @@ exit 0
 EOF
   chmod +x "$stubdir/container"
 elif [ "$mode" = "real" ]; then
-  command -v container >/dev/null || { echo "container CLI is required for SMOKE_MODE=real" >&2; exit 1; }
+  command -v "$backend" >/dev/null || { echo "$backend CLI is required for SMOKE_MODE=real" >&2; exit 1; }
   command -v curl >/dev/null || { echo "curl is required for SMOKE_MODE=real" >&2; exit 1; }
 else
   echo "unknown SMOKE_MODE: $mode" >&2
@@ -109,7 +126,7 @@ check_exec() { # label, compose-file, service, command...
   last_err=""
   for _ in $(seq 1 30); do
     tmp_exec="$(mktemp)"
-    if "$bin" --backend container -f "$file" exec "$service" "$@" >"$tmp_exec" 2>&1; then
+    if "$bin" --backend "$backend" -f "$file" exec "$service" "$@" >"$tmp_exec" 2>&1; then
       rm -f "$tmp_exec"
       printf '  ok   %s\n' "$label"
       pass=$((pass + 1))
@@ -146,6 +163,18 @@ check_real_access() { # stack-name
     python-host)
       check_http "app access python" "http://127.0.0.1:8082/" "Directory listing"
       ;;
+    etcd-cluster)
+      check_http "app access etcd cluster" "http://127.0.0.1:2379/version" "etcdserver"
+      # No absolute path: Git Bash on Windows would rewrite it to a host path.
+      check_exec "etcd cluster health over service DNS" "$current_file" "etcd1" etcdctl endpoint health --cluster
+      ;;
+    postgres-adminer)
+      check_http "app access adminer" "http://127.0.0.1:8081/" "Adminer"
+      check_exec "postgres behind service DNS" "$current_file" "db" pg_isready -U app -d app
+      ;;
+    python-valkey-caddy)
+      check_http "app access python via caddy proxy" "http://127.0.0.1:8080/" "Directory listing"
+      ;;
   esac
 }
 
@@ -157,10 +186,10 @@ real_dns_unsupported() { # stack-name
 }
 
 check_unsupported_service_dns() { # stack-name, compose-file
-  output="$("$bin" --backend container -f "$2" up -d 2>&1)" && {
+  output="$("$bin" --backend "$backend" -f "$2" up -d 2>&1)" && {
     printf '  FAIL unsupported service DNS was accepted\n'
     fail=$((fail + 1))
-    "$bin" --backend container -f "$2" down >/dev/null 2>&1 || true
+    "$bin" --backend "$backend" -f "$2" down >/dev/null 2>&1 || true
     return
   }
   if printf '%s' "$output" | grep -qF -- "does not support Compose service DNS"; then
@@ -172,16 +201,17 @@ check_unsupported_service_dns() { # stack-name, compose-file
   fi
 }
 
-# Cover every user-facing subcommand once with the fake backend. The per-stack
-# loop below additionally exercises up/down/ps and capability rejection.
-check_command "version" "$bin" --backend container version
-check_command "up" "$bin" --backend container -f usecases/caddy-host/compose.yaml up -d
-check_command "down" "$bin" --backend container -f usecases/caddy-host/compose.yaml down
-check_command "ps" "$bin" --backend container -f usecases/caddy-host/compose.yaml ps
-check_command "logs" "$bin" --backend container -f usecases/caddy-host/compose.yaml logs caddy
-check_command "build" "$bin" --backend container -f usecases/multi-host/compose.yaml build
-check_command "pull" "$bin" --backend container -f usecases/caddy-host/compose.yaml pull
-check_command "exec" "$bin" --backend container -f usecases/caddy-host/compose.yaml exec caddy sh -c true
+# Cover every user-facing subcommand once. The per-stack loop below
+# additionally exercises up/down/ps and capability rejection. logs and exec run
+# before down: in real mode they need the container to exist.
+check_command "version" "$bin" --backend "$backend" version
+check_command "up" "$bin" --backend "$backend" -f usecases/caddy-host/compose.yaml up -d
+check_command "ps" "$bin" --backend "$backend" -f usecases/caddy-host/compose.yaml ps
+check_command "logs" "$bin" --backend "$backend" -f usecases/caddy-host/compose.yaml logs caddy
+check_command "exec" "$bin" --backend "$backend" -f usecases/caddy-host/compose.yaml exec caddy sh -c true
+check_command "down" "$bin" --backend "$backend" -f usecases/caddy-host/compose.yaml down
+check_command "build" "$bin" --backend "$backend" -f usecases/multi-host/compose.yaml build
+check_command "pull" "$bin" --backend "$backend" -f usecases/caddy-host/compose.yaml pull
 
 for dir in usecases/*/; do
   [ -f "$dir/compose.yaml" ] || continue
@@ -191,18 +221,24 @@ for dir in usecases/*/; do
   current_file="$dir/compose.yaml"
 
   echo "=== $name (project=$project) ==="
-  if real_dns_unsupported "$name"; then
+  # Only the Apple container backend rejects DNS-dependent stacks; wslc runs
+  # them for real.
+  if [ "$backend" = "container" ] && real_dns_unsupported "$name"; then
     check_unsupported_service_dns "$name" "$current_file"
     current_file=""
     continue
   fi
 
   up_out="$(mktemp)"
-  if ! "$bin" --backend container -f "$current_file" up -d >"$up_out" 2>&1; then
+  if ! "$bin" --backend "$backend" -f "$current_file" up -d >"$up_out" 2>&1; then
     printf '  FAIL up -d failed:\n'
     cat "$up_out"
     rm -f "$up_out"
     fail=$((fail + 1))
+    if [ "$mode" = "real" ]; then
+      # tear down whatever the failed up managed to create
+      "$bin" --backend "$backend" -f "$current_file" down -v >/dev/null 2>&1 || true
+    fi
     current_file=""
     continue
   fi
@@ -211,7 +247,7 @@ for dir in usecases/*/; do
   if [ "$mode" = "real" ]; then
     check_real_access "$name"
     ps_out="$(mktemp)"
-    if "$bin" --backend container -f "$current_file" ps >"$ps_out" 2>&1; then
+    if "$bin" --backend "$backend" -f "$current_file" ps >"$ps_out" 2>&1; then
       printf '  ok   ps\n'
       pass=$((pass + 1))
     else
@@ -221,8 +257,9 @@ for dir in usecases/*/; do
     fi
     rm -f "$ps_out"
     
+    # down -v so named volumes don't leak between smoke runs
     down_out="$(mktemp)"
-    if ! "$bin" --backend container -f "$current_file" down >"$down_out" 2>&1; then
+    if ! "$bin" --backend "$backend" -f "$current_file" down -v >"$down_out" 2>&1; then
       printf '  warning: down failed:\n'
       cat "$down_out"
     fi
@@ -253,13 +290,13 @@ for dir in usecases/*/; do
 
   # `down` stops+deletes and removes the network
   : >"$log"
-  "$bin" --backend container -f "$current_file" down >/dev/null 2>&1
+  "$bin" --backend "$backend" -f "$current_file" down >/dev/null 2>&1
   current_file=""
   check "down delete" "delete ${project}_"
   check "down network delete" "network delete ${project}_"
 
   # `ps` decodes the fake list JSON without error
-  if "$bin" --backend container -f "$dir/compose.yaml" ps >/dev/null 2>&1; then
+  if "$bin" --backend "$backend" -f "$dir/compose.yaml" ps >/dev/null 2>&1; then
     printf '  ok   ps\n'; pass=$((pass + 1))
   else
     printf '  FAIL ps (non-zero exit)\n'; fail=$((fail + 1))

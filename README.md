@@ -19,6 +19,22 @@ bianpai --backend container up
 
 The Apple `container` backend supports host-published services and basic lifecycle operations, but it does **not** support Compose service-name DNS by default. Multi-service projects that require names like `db`, `api`, or `etcd2` to resolve are rejected with a clear limitation message until explicit Apple local DNS support is added. Some Compose keys have no equivalent yet and are reported as warnings rather than applied: `restart`, `privileged`, `network_mode`, `extra_hosts`, and healthcheck-gated `depends_on`. See [docs/ROADMAP.md](docs/ROADMAP.md) for the full limitation analysis and the staged plan.
 
+### WSLC backend (Windows)
+
+The `wslc` backend drives the WSLC CLI that ships with WSL (verified against wslc
+2.9.x on Windows 11) and is the default backend on Windows. Unlike the Apple
+`container` backend it supports the full Compose networking model:
+
+* **Compose service DNS works.** Services on a shared network resolve each other
+  by name (`db`, `api`, `etcd2`), so multi-service stacks — including the
+  DNS-dependent usecases rejected by the Apple backend — run as-is.
+* **Network aliases and `hostname:` are supported** (`--network-alias`, `--hostname`).
+* **Bind mounts accept Windows paths.** Relative compose paths resolve to
+  `C:\...` host paths and wslc mounts them into the container; changes on the
+  Windows side are visible live. Named volumes are supported as well.
+* Same gaps as elsewhere: `wslc run` has no `--restart` or `--privileged`
+  flags, so `restart:` and `privileged:` map to warnings.
+
 ### Apple `container` Isolation & Sharing Details
 
 Because the Apple `container` backend runs **each container inside a separate, dedicated lightweight Linux VM** (instead of standard Linux namespaces sharing a single VM), the sharing behavior between containers is governed by hypervisor boundaries:
@@ -53,6 +69,7 @@ make coverage     # report Go statement coverage by package
 make test-loop COUNT=20   # rerun the suite 20x to shake out flakes
 make smoke        # drive up/down/ps over every usecase with a fake backend
 make smoke-real   # run Apple container real checks (host-published pass + DNS-limit rejection)
+make smoke-wslc   # run real wslc checks on Windows (all stacks, including service DNS)
 ```
 
 `make smoke` (`scripts/smoke.sh`) is an end-to-end functionality check: it builds
@@ -62,6 +79,9 @@ supported Apple-container stacks through `up`/`down`/`ps`. The fake list respons
 It also asserts DNS-dependent stacks fail with the expected limitation message.
 `make smoke-real` uses the actual Apple `container` CLI:
 host-published stacks must serve traffic, while stacks that require Compose service DNS
-must fail clearly. The
+must fail clearly. `make smoke-wslc` runs the same real-mode checks against the
+`wslc` CLI on Windows; because wslc supports Compose service DNS, the DNS-dependent
+stacks (etcd-cluster, postgres-adminer, python-valkey-caddy) run for real instead of
+being rejected. The
 unit-level release gate lives in `TestUsecaseStacksLoad`, which asserts every usecase
 parses and loads.
