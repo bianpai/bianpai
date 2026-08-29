@@ -70,19 +70,6 @@ implementation — the `Backend.List(project, ...)` signature is unchanged.
 - Anonymous volumes are **not** auto-removed by `--rm` (unlike Docker) — document for
   `down`.
 
-### Work items
-
-1. `internal/backend/container.go` — `Container` backend + `BuildArgv`/`RunArgv`, mirroring
-   `wslc.go`.
-2. `List` with JSON decode + client-side label filter.
-3. Backend selection: extend `PersistentPreRunE` in `cli.go` to accept `container`,
-   construct the right backend (`--backend container`); consider defaulting to `container`
-   on macOS when the binary is present.
-4. `internal/backend/container_test.go` — argv assertions via the fake `Runner`, mirroring
-   `wslc_test.go`.
-5. Capability warnings for host networking / privileged / restart / healthcheck.
-6. README: flip Apple container to `[x]`.
-
 ## Stage 2 — run-loop correctness (compose-spec core semantics)
 
 - Foreground attach mode for `up` (multiplex service logs; the current warning goes away).
@@ -201,5 +188,3 @@ save/load/tag/push, `--env-file`, `--label`, per-container `--dns`.
 - Apple container CLI reference:
   <https://github.com/apple/container/blob/main/docs/command-reference.md>
 - Apple container how-to: <https://github.com/apple/container/blob/main/docs/how-to.md>
-</content>
-</invoke>

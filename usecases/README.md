@@ -2,12 +2,9 @@
 
 Popular Compose stacks that double as bianpai's real-world test corpus. Each stack must
 parse and load — `TestUsecaseStacksLoad` walks this folder in `make check`, so a broken
-stack fails CI. `make smoke` additionally verifies supported Apple-container stacks with
-a fake `container` CLI and asserts DNS-dependent stacks fail with the expected limitation
-message. Images are pulled through `mirror.gcr.io` where the mirror has a usable copy.
-Run `make smoke-real` to use the real Apple `container` CLI. Host-published app
-endpoints are verified with `curl`; stacks that require container-to-container DNS must
-fail early with a clear Apple-container limitation message.
+stack fails CI. `make smoke` drives them with a fake `container` CLI; `make smoke-real`
+and `make smoke-wslc` use the real CLIs. On the Apple backend, stacks that require
+container-to-container DNS must fail early with a clear limitation message.
 
 | Stack | Exercises |
 | --- | --- |
