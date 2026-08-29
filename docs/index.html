@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="bianpai(1) — a Docker Compose-style tool for multiple container backends">
+<title>bianpai(1) — compose for any container backend</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fdfdfc;
+  --fg: #1a1a1a;
+  --dim: #6b6b6b;
+  --accent: #0550ae;
+  --rule: #d8d8d4;
+  --code-bg: #f2f2ef;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101112;
+    --fg: #d4d4d2;
+    --dim: #8a8a88;
+    --accent: #6cb2ff;
+    --rule: #2e2f31;
+    --code-bg: #1a1c1e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.6 ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+}
+main {
+  max-width: 86ch;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 4rem;
+}
+header.man, footer.man {
+  display: flex;
+  justify-content: space-between;
+  color: var(--dim);
+  font-size: 0.9em;
+}
+h1 { font-size: 1em; margin: 2.2em 0 0.6em; letter-spacing: 0.08em; }
+h1::before { content: ""; }
+section > * { margin-left: 4ch; }
+section > h1 { margin-left: 0; }
+p { margin: 0.6em 0 0.6em 4ch; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+b, strong { font-weight: 700; }
+i, em, var { font-style: italic; color: var(--dim); }
+pre {
+  background: var(--code-bg);
+  border-left: 2px solid var(--rule);
+  padding: 0.7em 1em;
+  margin: 0.8em 0 0.8em 4ch;
+  overflow-x: auto;
+  line-height: 1.45;
+}
+pre .c { color: var(--dim); }
+pre .p { color: var(--accent); user-select: none; }
+dl { margin: 0.6em 0 0.6em 4ch; }
+dt { margin-top: 0.9em; }
+dd { margin: 0.15em 0 0 4ch; }
+dd .flags { color: var(--dim); }
+table {
+  border-collapse: collapse;
+  margin: 0.8em 0 0.8em 4ch;
+  width: calc(100% - 4ch);
+}
+th, td {
+  text-align: left;
+  padding: 0.35em 1.2em 0.35em 0;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+th { color: var(--dim); font-weight: 400; }
+td.ok { color: var(--accent); }
+td.no { color: var(--dim); }
+.tagline { color: var(--dim); }
+hr { border: 0; border-top: 1px solid var(--rule); margin: 2.5em 0; }
+@media (max-width: 640px) {
+  section > *, p, pre, dl, table { margin-left: 0; width: auto; }
+  dd { margin-left: 2ch; }
+}
+</style>
+</head>
+<body>
+<main>
+
+<header class="man">
+  <span>BIANPAI(1)</span>
+  <span>User Commands</span>
+  <span>BIANPAI(1)</span>
+</header>
+
+<section>
+<h1>NAME</h1>
+<p><b>bianpai</b> — run a Compose-compatible project on container CLIs<br>
+<span class="tagline">编排 · biānpái · ㄅㄧㄢ ㄆㄞˊ · "to compose, to arrange"</span></p>
+</section>
+
+<section>
+<h1>SYNOPSIS</h1>
+<p><b>bianpai</b> [<b>-f</b> <var>FILE</var>] [<b>-p</b> <var>NAME</var>] [<b>--backend</b> <var>BACKEND</var>] <var>COMMAND</var> [<var>ARGS</var>...]</p>
+</section>
+
+<section>
+<h1>DESCRIPTION</h1>
+<p><b>bianpai</b> reads a standard <code>compose.yaml</code> and drives it against
+whatever container runtime your machine actually has — no Docker daemon
+required. One compose file, multiple backends:
+<b>wslc</b> on Windows, Apple <b>container</b> on macOS, with Docker and
+nerdctl planned.</p>
+<p>It is not a Compose reimplementation on top of the Docker API. Each backend
+translates services, networks, and volumes into invocations of the native
+CLI, and honestly reports what that runtime cannot do instead of pretending
+it can.</p>
+</section>
+
+<section>
+<h1>INSTALLATION</h1>
+<pre><span class="p">$ </span>git clone https://github.com/aisk/bianpai.git
+<span class="p">$ </span>cd bianpai
+<span class="p">$ </span>go build -o bianpai .</pre>
+<p>Requires Go ≥ 1.26. No runtime dependencies beyond your container CLI.</p>
+</section>
+
+<section>
+<h1>COMMANDS</h1>
+<dl>
+<dt><b>up</b> [<var>SERVICE</var>...]</dt>
+<dd>Create networks and volumes, then (re)create and start containers.
+<div class="flags"><b>-d</b>, <b>--detach</b> run in the background &nbsp;·&nbsp; <b>--build</b> build images first</div>
+<div class="flags">Foreground attach is not implemented yet; <b>up</b> always runs detached.</div></dd>
+
+<dt><b>down</b></dt>
+<dd>Stop and remove project containers and networks.
+<div class="flags"><b>-v</b>, <b>--volumes</b> also remove named volumes</div></dd>
+
+<dt><b>ps</b></dt>
+<dd>List project containers.</dd>
+
+<dt><b>logs</b> [<var>SERVICE</var>...]</dt>
+<dd>Show service logs.
+<div class="flags"><b>--follow</b> stream logs live</div></dd>
+
+<dt><b>build</b> [<var>SERVICE</var>...]</dt>
+<dd>Build service images.
+<div class="flags"><b>--no-cache</b> &nbsp;·&nbsp; <b>--pull</b> always pull newer base images</div></dd>
+
+<dt><b>pull</b> [<var>SERVICE</var>...]</dt>
+<dd>Pull service images. Services with a <code>build:</code> section are skipped.</dd>
+
+<dt><b>exec</b> <var>SERVICE</var> <var>COMMAND</var>...</dt>
+<dd>Run a command inside a running service container.</dd>
+
+<dt><b>version</b></dt>
+<dd>Show backend version information.</dd>
+</dl>
+</section>
+
+<section>
+<h1>OPTIONS</h1>
+<dl>
+<dt><b>-f</b>, <b>--file</b> <var>FILE</var></dt>
+<dd>Compose file path. Defaults to compose-file discovery in the working directory.</dd>
+<dt><b>-p</b>, <b>--project-name</b> <var>NAME</var></dt>
+<dd>Project name. Defaults to the compose file's directory name.</dd>
+<dt><b>--backend</b> <var>BACKEND</var></dt>
+<dd>Container backend: <b>wslc</b> or <b>container</b>. Platform-aware default:
+<b>wslc</b> on Windows, <b>container</b> on macOS; other platforms must pass it
+explicitly.</dd>
+</dl>
+</section>
+
+<section>
+<h1>BACKENDS</h1>
+<table>
+<tr><th></th><th>wslc</th><th>container</th><th>docker</th><th>nerdctl</th></tr>
+<tr><td>status</td><td class="ok">✓ shipped</td><td class="ok">✓ shipped</td><td class="no">planned</td><td class="no">planned</td></tr>
+<tr><td>platform</td><td>Windows</td><td>macOS</td><td class="no">—</td><td class="no">—</td></tr>
+<tr><td>service DNS</td><td class="ok">✓</td><td class="no">✗ rejected</td><td class="no">—</td><td class="no">—</td></tr>
+<tr><td>network aliases</td><td class="ok">✓</td><td class="no">✗</td><td class="no">—</td><td class="no">—</td></tr>
+<tr><td>bind mounts</td><td class="ok">✓ Windows paths</td><td class="ok">✓</td><td class="no">—</td><td class="no">—</td></tr>
+<tr><td>named volumes</td><td class="ok">✓</td><td class="ok">✓ shareable</td><td class="no">—</td><td class="no">—</td></tr>
+<tr><td>isolation</td><td>namespaces</td><td>one VM per container</td><td class="no">—</td><td class="no">—</td></tr>
+</table>
+
+<p><b>wslc</b> (Windows) — drives the WSLC CLI that ships with WSL (verified
+against wslc 2.9.x). Supports the full Compose networking model: services on
+a shared network resolve each other by name (<code>db</code>, <code>api</code>,
+<code>etcd2</code>), aliases and <code>hostname:</code> work, and relative
+bind-mount paths resolve to <code>C:\...</code> host paths with live changes
+visible inside the container.</p>
+
+<p><b>container</b> (macOS) — drives Apple's <code>container</code> CLI, which
+boots each container in its own lightweight Linux VM. Volumes are fully
+shareable and bridge networks give raw-IP connectivity, but there is no
+service-name DNS between VMs; projects that require it are rejected with a
+clear limitation message rather than started half-broken.</p>
+
+<p>On every backend, keys with no native equivalent — <code>restart:</code>,
+<code>privileged:</code>, <code>network_mode:</code>,
+<code>extra_hosts:</code>, healthcheck-gated <code>depends_on:</code> —
+surface as warnings, never as silent no-ops.</p>
+</section>
+
+<section>
+<h1>EXAMPLES</h1>
+<p>Bring up a project with the platform default backend:</p>
+<pre><span class="p">$ </span>bianpai up -d
+Network myapp_default Created
+Volume myapp_pgdata Created
+Container myapp_db_1 Started
+Container myapp_api_1 Started</pre>
+
+<p>Force a specific backend:</p>
+<pre><span class="p">$ </span>bianpai --backend container up -d</pre>
+
+<p>Follow one service's logs, poke around inside another:</p>
+<pre><span class="p">$ </span>bianpai logs --follow api
+<span class="p">$ </span>bianpai exec db psql -U postgres</pre>
+
+<p>Tear everything down, volumes included:</p>
+<pre><span class="p">$ </span>bianpai down -v</pre>
+</section>
+
+<section>
+<h1>CONVENTIONS</h1>
+<p>Resources are named <code><var>project</var>_<var>service</var>_1</code>
+(containers), <code><var>project</var>_<var>network</var></code> and
+<code><var>project</var>_<var>volume</var></code>, and every created object
+is labeled <code>com.bianpai.project</code> /
+<code>com.bianpai.service</code> so backends can find their own state.</p>
+</section>
+
+<section>
+<h1>SEE ALSO</h1>
+<p><a href="https://github.com/aisk/bianpai">github.com/aisk/bianpai</a> — source, issues, usecase stacks<br>
+<a href="https://github.com/aisk/bianpai/blob/master/docs/ROADMAP.md">ROADMAP.md</a> — backend limitation analysis and the staged plan<br>
+<a href="https://github.com/aisk/bianpai/tree/master/usecases">usecases/</a> — real compose stacks used as the smoke-test gate</p>
+</section>
+
+<hr>
+
+<footer class="man">
+  <span>bianpai</span>
+  <span>MIT License</span>
+  <span>BIANPAI(1)</span>
+</footer>
+
+</main>
+</body>
+</html>
