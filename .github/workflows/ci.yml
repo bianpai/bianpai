@@ -19,3 +19,18 @@ jobs:
           version-file: .golangci-lint-version
           install-only: true
       - run: make quality
+
+  # Keeps the Windows/WSLC side building and testing; the real wslc smoke
+  # (make smoke-wslc) needs WSL and only runs on a real Windows machine.
+  check-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+      - run: go build ./...
+      - run: go test ./...
+      - run: go vet ./...
+      - run: test -z "$(gofmt -l .)"
+        shell: bash
