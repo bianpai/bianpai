@@ -485,6 +485,85 @@ func (b *recordingExecBackend) Exec(ctx context.Context, container string, comma
 	return nil
 }
 
+// Container CLIs replay the container's stderr stream on their own stderr;
+// on success that stream is log data and must reach the user, not be
+// swallowed by error capturing.
+func TestLogsAndExecReplayContainerStderr(t *testing.T) {
+	composePath := writeTestCompose(t)
+
+	run := func(build func(a *app) *cobra.Command, args []string) (string, string) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		a := &app{
+			stdin:  bytes.NewReader(nil),
+			stdout: &stdout,
+			stderr: &stderr,
+			be:     stderrLoggingBackend{},
+			file:   composePath,
+		}
+		cmd := build(a)
+		cmd.SetArgs(args)
+		cmd.SetOut(&stdout)
+		cmd.SetErr(&stderr)
+		if err := cmd.ExecuteContext(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		return stdout.String(), stderr.String()
+	}
+
+	stdout, stderr := run(func(a *app) *cobra.Command { return a.logsCommand(context.Background()) }, []string{"web"})
+	if !strings.Contains(stderr, "stderr log line") {
+		t.Fatalf("logs stderr = %q, want container stderr replayed", stderr)
+	}
+	if !strings.Contains(stdout, "stdout log line") {
+		t.Fatalf("logs stdout = %q, want container stdout replayed", stdout)
+	}
+
+	_, stderr = run(func(a *app) *cobra.Command { return a.execCommand(context.Background()) }, []string{"web", "true"})
+	if !strings.Contains(stderr, "exec stderr line") {
+		t.Fatalf("exec stderr = %q, want command stderr replayed", stderr)
+	}
+}
+
+func TestIsNotFoundErrorMatchesBackendShapes(t *testing.T) {
+	for _, message := range []string{
+		`notFound: container missing`,
+		`container not found`,
+		`错误代码: WSLC_E_CONTAINER_NOT_FOUND`,
+	} {
+		if !isNotFoundError(errors.New(message)) {
+			t.Errorf("isNotFoundError(%q) = false, want true", message)
+		}
+	}
+	if isNotFoundError(errors.New("permission denied")) {
+		t.Error(`isNotFoundError("permission denied") = true, want false`)
+	}
+
+	for _, message := range []string{
+		`network demo_default already exists`,
+		`错误代码: ERROR_ALREADY_EXISTS`,
+	} {
+		if !isAlreadyExistsError(errors.New(message)) {
+			t.Errorf("isAlreadyExistsError(%q) = false, want true", message)
+		}
+	}
+}
+
+type stderrLoggingBackend struct {
+	noisyCleanupBackend
+}
+
+func (stderrLoggingBackend) Logs(_ context.Context, _ string, _ bool, stdout, stderr io.Writer) error {
+	_, _ = io.WriteString(stdout, "stdout log line\n")
+	_, _ = io.WriteString(stderr, "stderr log line\n")
+	return nil
+}
+
+func (stderrLoggingBackend) Exec(_ context.Context, _ string, _ []string, _ io.Reader, _, stderr io.Writer) error {
+	_, _ = io.WriteString(stderr, "exec stderr line\n")
+	return nil
+}
+
 func equalSlice(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

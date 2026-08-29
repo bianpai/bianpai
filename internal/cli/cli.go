@@ -307,13 +307,24 @@ func (a *app) logsCommand(ctx context.Context) *cobra.Command {
 				return err
 			}
 			for _, service := range services {
-				if err := a.backendCall("show logs for service "+service, a.stdout, func(stdout, stderr io.Writer) error {
-					return a.be.Logs(cmd.Context(), project.ContainerName(service), follow, stdout, stderr)
-				}); err != nil {
+				// Backends replay the container's stderr stream on their own
+				// stderr, so it is user data on success and an error message
+				// only on failure. Follow mode streams it live and accepts
+				// raw backend output if the stream fails.
+				var buf bytes.Buffer
+				stderr := io.Writer(&buf)
+				if follow {
+					stderr = io.MultiWriter(a.stderr, &buf)
+				}
+				if err := a.be.Logs(cmd.Context(), project.ContainerName(service), follow, a.stdout, stderr); err != nil {
+					err = backendError("show logs for service "+service, buf.String(), err)
 					if isNotFoundError(err) {
 						return fmt.Errorf("service %q is not running", service)
 					}
 					return err
+				}
+				if !follow {
+					_, _ = io.Copy(a.stderr, &buf)
 				}
 			}
 			return nil
@@ -400,14 +411,17 @@ func (a *app) execCommand(ctx context.Context) *cobra.Command {
 			if _, ok := project.Services[service]; !ok {
 				return fmt.Errorf("unknown service %q", service)
 			}
-			if err := a.backendCall("exec service "+service, a.stdout, func(stdout, stderr io.Writer) error {
-				return a.be.Exec(cmd.Context(), project.ContainerName(service), args[1:], a.stdin, stdout, stderr)
-			}); err != nil {
+			// Like logs: on success the captured stderr is the command's own
+			// stderr output and must reach the user.
+			var buf bytes.Buffer
+			if err := a.be.Exec(cmd.Context(), project.ContainerName(service), args[1:], a.stdin, a.stdout, &buf); err != nil {
+				err = backendError("exec service "+service, buf.String(), err)
 				if isNotFoundError(err) {
 					return fmt.Errorf("service %q is not running", service)
 				}
 				return err
 			}
+			_, _ = io.Copy(a.stderr, &buf)
 			return nil
 		},
 	}
@@ -453,7 +467,8 @@ func cleanBackendMessage(message string) string {
 
 func isNotFoundError(err error) bool {
 	message := strings.ToLower(err.Error())
-	return strings.Contains(message, "notfound") || strings.Contains(message, "not found")
+	// "not_found" covers wslc error codes such as WSLC_E_CONTAINER_NOT_FOUND.
+	return strings.Contains(message, "notfound") || strings.Contains(message, "not found") || strings.Contains(message, "not_found")
 }
 
 func isAlreadyExistsError(err error) bool {
@@ -461,7 +476,8 @@ func isAlreadyExistsError(err error) bool {
 		return false
 	}
 	message := strings.ToLower(err.Error())
-	return strings.Contains(message, "already exists")
+	// "already_exists" covers wslc error codes such as ERROR_ALREADY_EXISTS.
+	return strings.Contains(message, "already exists") || strings.Contains(message, "already_exists")
 }
 
 func (a *app) loadProject() (*compose.Project, error) {
